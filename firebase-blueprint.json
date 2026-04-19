@@ -1,0 +1,81 @@
+{
+  "entities": {
+    "Book": {
+      "title": "Book",
+      "description": "Represents a book uploaded by a user",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "author": { "type": "string" },
+        "text": { "type": "string" },
+        "numpages": { "type": "number" },
+        "uploadDate": { "type": "number", "format": "timestamp" },
+        "summary": { "$ref": "#/entities/BookSummary" },
+        "insights": { "$ref": "#/entities/BookInsights" }
+      },
+      "required": ["userId", "title", "text", "uploadDate"]
+    },
+    "BookSummary": {
+      "title": "Book Summary",
+      "description": "AI generated summary of a book",
+      "type": "object",
+      "properties": {
+        "shortSummary": { "type": "string" },
+        "detailedSummary": { "type": "string" },
+        "keyIdeas": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "BookInsights": {
+      "title": "Book Insights",
+      "description": "AI extracted themes, quotes, and characters",
+      "type": "object",
+      "properties": {
+        "themes": { "type": "array", "items": { "type": "string" } },
+        "quotes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "quote": { "type": "string" },
+              "context": { "type": "string" }
+            }
+          }
+        },
+        "characters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "role": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          }
+        },
+        "takeaways": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "A message in a chat history for a book",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "ai"] },
+        "content": { "type": "string" },
+        "timestamp": { "type": "number", "format": "timestamp" }
+      },
+      "required": ["role", "content", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/books/{bookId}": {
+      "schema": "Book",
+      "description": "Main collection for user books"
+    },
+    "/books/{bookId}/messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Subcollection for chat history per book"
+    }
+  }
+}

@@ -1,0 +1,105 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Primitive Definition
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Phase 4: Validation Blueprints
+    function isValidBook(data) {
+      return data.keys().hasAll(['userId', 'title', 'text', 'uploadDate']) &&
+             data.userId == request.auth.uid &&
+             data.title is string && data.title.size() <= 200 &&
+             data.text is string && data.text.size() <= 1000000 &&
+             data.uploadDate is timestamp &&
+             (!('author' in data) || (data.author is string && data.author.size() <= 100)) &&
+             (!('numpages' in data) || (data.numpages is number)) &&
+             (!('summary' in data) || isValidSummary(data.summary)) &&
+             (!('insights' in data) || isValidInsights(data.insights));
+    }
+
+    function isValidSummary(summary) {
+      return summary.keys().hasAll(['shortSummary', 'detailedSummary', 'keyIdeas']) &&
+             summary.shortSummary is string && summary.shortSummary.size() <= 2000 &&
+             summary.detailedSummary is string && summary.detailedSummary.size() <= 10000 &&
+             summary.keyIdeas is list && summary.keyIdeas.size() <= 50;
+    }
+
+    function isValidInsights(insights) {
+      return insights.keys().hasAll(['themes', 'quotes', 'characters', 'takeaways']) &&
+             insights.themes is list && insights.themes.size() <= 20 &&
+             insights.quotes is list && insights.quotes.size() <= 20 &&
+             insights.characters is list && insights.characters.size() <= 50 &&
+             insights.takeaways is list && insights.takeaways.size() <= 20;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['role', 'content', 'timestamp']) &&
+             data.role in ['user', 'ai'] &&
+             data.content is string && data.content.size() <= 5000 &&
+             data.timestamp is timestamp;
+    }
+
+    // Main Rules
+    match /books/{bookId} {
+      allow get: if isOwner(existing().userId);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      
+      allow create: if isSignedIn() && 
+                      isValidId(bookId) && 
+                      isValidBook(incoming()) && 
+                      incoming().uploadDate == request.time;
+      
+      allow update: if isOwner(existing().userId) && 
+                      isValidBook(incoming()) && 
+                      incoming().userId == existing().userId &&
+                      incoming().uploadDate == existing().uploadDate && (
+                        // Action: Update AI Data
+                        (incoming().diff(existing()).affectedKeys().hasAny(['summary', 'insights']))
+                      );
+
+      allow delete: if isOwner(existing().userId);
+
+      // Subcollection: messages
+      match /messages/{messageId} {
+        // Master Gate: Derive access from parent book
+        function getBook() {
+          return get(/databases/$(database)/documents/books/$(bookId)).data;
+        }
+
+        allow read, write: if false; // Deny by default
+
+        allow list: if isSignedIn() && getBook().userId == request.auth.uid;
+        allow get: if isSignedIn() && getBook().userId == request.auth.uid;
+        
+        allow create: if isSignedIn() && 
+                        getBook().userId == request.auth.uid &&
+                        isValidId(messageId) &&
+                        isValidChatMessage(incoming()) &&
+                        incoming().timestamp == request.time;
+      }
+    }
+  }
+}
